@@ -48,7 +48,7 @@ HISTORY_DOC = {
         _series("sw_chars", [6000, 6600, 7200]),
         _series("sw_books_written", [1, 1, 2]),
         _series("sw_chars_today", [600, 600], days=DAYS[1:]),
-        _series("sw_writing_seconds_today", [1800, 300], days=DAYS[1:]),
+        _series("sw_writing_seconds_today", [1800, 240], days=DAYS[1:]),
         _series("sw_user_chars", [6000, 6600, 7200], ANNA),
         _series("sw_unknown_metric", [1, 2, 3]),
     ],
@@ -101,7 +101,7 @@ async def test_history_back_fill(
     # Seconds on the wire, minutes on the sensor.
     assert _recent(await _daily(hass, _id(hass, "sw_writing_seconds_today"), "change")) == {
         DAYS[1]: 30,
-        DAYS[2]: 5,
+        DAYS[2]: 4,
     }
     # Derived day by day by the live rules.
     assert await _daily(hass, _id(hass, "sw_chars_per_book"), "mean") == dict(
@@ -110,7 +110,7 @@ async def test_history_back_fill(
     assert await _daily(hass, _id(hass, "sw_chars_per_author"), "mean") == dict(
         zip(DAYS, [6000, 6600, 7200], strict=True)
     )
-    # 5 minutes of writing on the third day: below the threshold, no pace.
+    # 4 minutes of writing on the third day: below the threshold, no pace.
     assert await _daily(hass, _id(hass, "sw_chars_per_hour"), "mean") == {DAYS[1]: 1200}
 
     # A second run (next start) adds nothing: everything is before the first row now.

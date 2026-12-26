@@ -87,7 +87,7 @@ _PACE = ("Zeichen pro Schreibstunde", "Characters per writing hour", "mdi:speedo
 CHARS_PER_HOUR = _derived("sw_chars_per_hour", "writing", *_PACE)
 USER_CHARS_PER_HOUR = _derived("sw_user_chars_per_hour", "user", *_PACE)
 # Below this the pace is noise: two sentences in one minute make 6000 characters an hour.
-MIN_WRITING_SECONDS = 600
+MIN_WRITING_SECONDS = 300
 
 type Values = Mapping[str, tuple[dict[str, str], float]]
 

@@ -163,6 +163,24 @@ async def test_character_averages(
     assert hass.states.get(per_book).state == "unavailable"  # no book with text, no average
 
 
+async def test_pace_starts_at_five_minutes_of_writing(
+    hass: HomeAssistant, mock_metrics: AsyncMock, metrics_doc: dict[str, Any], config_entry
+) -> None:
+    await _setup(hass, config_entry)
+    pace = _entity_id(hass, "sensor", "sw_chars_per_hour")
+    for seconds, state in ((299, "unavailable"), (300, "6000")):
+        doc = copy.deepcopy(metrics_doc)
+        for metric in doc["metrics"]:
+            if metric["name"] == "sw_chars_today":
+                metric["samples"][0]["value"] = 500
+            if metric["name"] == "sw_writing_seconds_today":
+                metric["samples"][0]["value"] = seconds
+        mock_metrics.return_value = doc
+        await config_entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(pace).state == state
+
+
 async def test_pace_is_still_provided_after_restart_without_writing(
     hass: HomeAssistant, mock_metrics: AsyncMock, metrics_doc: dict[str, Any], config_entry
 ) -> None:

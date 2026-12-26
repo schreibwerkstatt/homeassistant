@@ -78,7 +78,7 @@ devices per client version) are created disabled — enable the ones you want.
 Three values are computed by the integration, by the same rules live and in the back-filled
 history: **characters per book** (over books with text), **characters per person** (over people
 with characters of their own, so readers do not pull it down) and **characters per writing hour**
-(net characters today over writing time today, from 10 minutes of writing on).
+(net characters today over writing time today, from 5 minutes of writing on).
 
 Daily and monthly totals report `last_reset` (midnight / first of month in the server's time zone),
 so long-term statistics restart correctly. Net characters and words today can fall (text deleted);
