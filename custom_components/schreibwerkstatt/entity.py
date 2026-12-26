@@ -6,6 +6,7 @@ from collections.abc import Callable
 from functools import partial
 
 from homeassistant.core import callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntry, DeviceEntryType, DeviceInfo, DeviceRegistry
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -99,6 +100,21 @@ def find_device(
     return registry.async_get_device(identifiers={identifier})
 
 
+def _with_dormant(coordinator: SchreibwerkstattCoordinator) -> dict[str, Sample]:
+    """Current samples, plus derived ones without a value right now whose sensor exists.
+
+    HA lists a registered entity nobody adds as no longer provided. After a restart
+    before anyone wrote today that would be the pace. One never seen stays away.
+    """
+    out = dict(coordinator.data.samples)
+    registry = er.async_get(coordinator.hass)
+    for key, (metric, labels) in coordinator.data.dormant.items():
+        if registry.async_get_entity_id("sensor", DOMAIN, sensor_unique_id(coordinator, key)):
+            # The value is never shown: entities read theirs from coordinator.data.samples.
+            out[key] = Sample(key, metric, labels, 0.0)
+    return out
+
+
 @callback
 def async_add_for_samples(
     entry: SchreibwerkstattConfigEntry,
@@ -127,11 +143,12 @@ def async_add_for_samples(
 
     @callback
     def _add_new() -> None:
-        gone = disabled - coordinator.data.samples.keys()
+        samples = _with_dormant(coordinator)
+        gone = disabled - samples.keys()
         disabled.difference_update(gone)
         known.difference_update(gone)
         new = []
-        for key, sample in coordinator.data.samples.items():
+        for key, sample in samples.items():
             if key in known or not wanted(sample):
                 continue
             known.add(key)

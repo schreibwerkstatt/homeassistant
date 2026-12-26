@@ -163,6 +163,38 @@ async def test_character_averages(
     assert hass.states.get(per_book).state == "unavailable"  # no book with text, no average
 
 
+async def test_pace_is_still_provided_after_restart_without_writing(
+    hass: HomeAssistant, mock_metrics: AsyncMock, metrics_doc: dict[str, Any], config_entry
+) -> None:
+    """HA marks a registered entity nobody adds as restored: "no longer provided"."""
+    await _setup(hass, config_entry)
+    paces = {
+        _entity_id(hass, "sensor", "sw_chars_per_hour"): "3600",
+        _entity_id(hass, "sensor", f"sw_user_chars_per_hour|{ANNA}"): "2400",
+    }
+    doc = copy.deepcopy(metrics_doc)
+    for metric in doc["metrics"]:
+        if metric["name"] in ("sw_writing_seconds_today", "sw_user_writing_seconds_today"):
+            for sample in metric["samples"]:
+                sample["value"] = 0
+    mock_metrics.return_value = doc
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    for entity_id in paces:
+        state = hass.states.get(entity_id)
+        assert state.state == "unavailable"
+        assert "restored" not in state.attributes
+    # Ben never had a pace: no empty sensor for him.
+    ben = f"{INSTANCE}_sw_user_chars_per_hour|user=ben@example.com"
+    assert er.async_get(hass).async_get_entity_id("sensor", DOMAIN, ben) is None
+
+    # Someone writes: the same entities go on.
+    mock_metrics.return_value = metrics_doc
+    await config_entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert {e: hass.states.get(e).state for e in paces} == paces
+
+
 async def test_revoked_token_starts_reauth(
     hass: HomeAssistant, mock_metrics: AsyncMock, config_entry
 ) -> None:
