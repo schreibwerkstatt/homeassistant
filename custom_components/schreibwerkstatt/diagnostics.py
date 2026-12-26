@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_API_TOKEN
 from homeassistant.core import HomeAssistant
 
@@ -18,15 +19,21 @@ TO_REDACT = {CONF_API_TOKEN, CONF_DASHBOARD_USERS}
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: SchreibwerkstattConfigEntry
 ) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "entry": {
+            "data": async_redact_data(dict(entry.data), TO_REDACT),
+            "options": async_redact_data(dict(entry.options), TO_REDACT),
+        },
+    }
+    # Not loaded (server unreachable, token revoked) is when diagnostics are wanted most.
+    if entry.state is not ConfigEntryState.LOADED:
+        return out
     data = entry.runtime_data.data
     inventory: dict[str, int] = {}
     for sample in data.samples.values():
         inventory[sample.metric.name] = inventory.get(sample.metric.name, 0) + 1
     return {
-        "entry": {
-            "data": async_redact_data(dict(entry.data), TO_REDACT),
-            "options": async_redact_data(dict(entry.options), TO_REDACT),
-        },
+        **out,
         "server": {
             "version": data.version,
             "timezone": data.timezone,

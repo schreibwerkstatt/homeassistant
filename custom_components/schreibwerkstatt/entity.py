@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntry, DeviceEntryType, DeviceInfo, DeviceRegistry
@@ -109,19 +110,33 @@ def async_add_for_samples(
 
     A sample counts as handled while its entity exists: one deleted from the registry
     (repair, device removal) is created again once the server reports it again.
+
+    HA drops a disabled entity right after adding it. That one is not tried again on
+    every poll, only after its sample was gone for a while; enabling it reloads the entry.
     """
     coordinator = entry.runtime_data
     known: set[str] = set()
+    disabled: set[str] = set()
+
+    @callback
+    def _on_remove(key: str, entity: SchreibwerkstattEntity) -> None:
+        if entity.registry_entry is not None and entity.registry_entry.disabled:
+            disabled.add(key)
+        else:
+            known.discard(key)
 
     @callback
     def _add_new() -> None:
+        gone = disabled - coordinator.data.samples.keys()
+        disabled.difference_update(gone)
+        known.difference_update(gone)
         new = []
         for key, sample in coordinator.data.samples.items():
             if key in known or not wanted(sample):
                 continue
             known.add(key)
             entity = factory(coordinator, sample)
-            entity.async_on_remove(lambda key=key: known.discard(key))
+            entity.async_on_remove(partial(_on_remove, key, entity))
             new.append(entity)
         if new:
             async_add_entities(new)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_API_TOKEN, CONF_URL, CONF_VERIFY_SSL, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import (
@@ -142,6 +143,8 @@ async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: SchreibwerkstattConfigEntry, device: dr.DeviceEntry
 ) -> bool:
     """Allow deleting the device of a user the server no longer reports."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return False  # who the server still reports is unknown
     coordinator: SchreibwerkstattCoordinator = entry.runtime_data
     prefix = f"{instance_key(coordinator)}_user_"
     current = {user_identifier(coordinator, email) for email in coordinator.data.users}

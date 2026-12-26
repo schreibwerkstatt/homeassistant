@@ -238,3 +238,38 @@ async def test_enabled_by_user_is_still_asked_about(
     assert entities.async_get(sensor) is not None
     issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id(config_entry.entry_id))
     assert sensor in issue.translation_placeholders["entities"]
+
+
+async def test_nobody_writing_is_not_orphaned(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_metrics: AsyncMock,
+    metrics_doc: dict[str, Any],
+    config_entry,
+) -> None:
+    """A holiday: no pace for weeks. Its sensor pauses, nobody is asked to delete its history."""
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    pace = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{INSTANCE}_sw_user_chars_per_hour|user={ANNA}"
+    )
+    doc = copy.deepcopy(metrics_doc)
+    for metric in doc["metrics"]:
+        if metric["name"] in ("sw_writing_seconds_today", "sw_user_writing_seconds_today"):
+            for sample in metric["samples"]:
+                sample["value"] = 0
+    mock_metrics.return_value = doc
+    await _poll(hass, config_entry)
+    freezer.tick(timedelta(days=8))
+    await _poll(hass, config_entry)
+    assert hass.states.get(pace).state == "unavailable"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id(config_entry.entry_id)) is None
+
+    # The person gone altogether is another matter.
+    mock_metrics.return_value = _without(metrics_doc, ANNA)
+    await _poll(hass, config_entry)
+    freezer.tick(timedelta(days=8))
+    await _poll(hass, config_entry)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id(config_entry.entry_id))
+    assert pace in issue.translation_placeholders["entities"]

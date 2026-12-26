@@ -136,9 +136,7 @@ async def test_old_server_without_history(
 def test_sums_end_where_recorded_statistics_begin() -> None:
     points = {date(2026, 9, 1): 100.0, date(2026, 9, 2): 50.0, date(2026, 9, 3): 70.0}
     cutoff = datetime(2026, 9, 3, 8, tzinfo=UTC)  # recorder started on the third
-    rows = _rows(
-        points, ZURICH, cutoff=cutoff, convert=lambda v: v, with_sum=True, daily_reset=True, end_sum=10.0
-    )
+    rows = _rows(points, ZURICH, cutoff=cutoff, with_sum=True, daily_reset=True, end_sum=10.0)
     anchor, *days = rows
     assert [r["state"] for r in days] == [100, 50]
     assert [r["sum"] for r in days] == [-40, 10]  # ends at the recorded sum
@@ -303,3 +301,26 @@ async def test_unfinished_import_is_fetched_again(
         await async_wait_recording_done(hass)
         await async_import_history(hass, config_entry.runtime_data)
     assert history.await_count == 2
+
+
+async def test_days_the_server_no_longer_reports_stay(
+    recorder_mock: Any, hass: HomeAssistant, mock_metrics: AsyncMock, config_entry
+) -> None:
+    """The server drops old daily values (365 days, one more every day). The rows imported
+    from them keep their value, and the install day is still filled in on the next start."""
+    await _setup_without_history(hass, config_entry)
+    entity = _id(hass, "sw_chars_today")
+    days = [*DAYS, "2026-09-04"]
+    first = {**HISTORY_DOC, "series": [_series("sw_chars_today", [500, 600, 700])]}
+    with patch(HISTORY, new_callable=AsyncMock, return_value=first):
+        await async_import_history(hass, config_entry.runtime_data)
+    await async_wait_recording_done(hass)
+    _recorder_rows(hass, entity, [("2026-09-04", 15, 0, 0), ("2026-09-04", 16, 250, 250)])
+    await async_wait_recording_done(hass)
+
+    # Next start: the first day has left the server's window, the install day is complete.
+    second = {**HISTORY_DOC, "series": [_series("sw_chars_today", [600, 700, 900], days=days[1:])]}
+    with patch(HISTORY, new_callable=AsyncMock, return_value=second):
+        await async_import_history(hass, config_entry.runtime_data)
+    await async_wait_recording_done(hass)
+    assert _recent(await _daily(hass, entity, "change")) == dict(zip(days, [500, 600, 700, 900], strict=True))

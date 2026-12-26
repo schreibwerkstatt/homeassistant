@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -28,7 +29,8 @@ async def _entities(hass: HomeAssistant, hass_ws_client: Any, config_entry) -> d
     return entry
 
 
-def _find(entry: dict[str, Any], metric: str, user: str | None = None, **labels: str) -> str | None:
+def _find(entry: dict[str, Any], metric: str, name: str | None = None, **labels: str) -> str | None:
+    user = next(u["user"] for u in entry["users"] if u["name"] == name) if name else None
     for e in entry["entities"]:
         if e["metric"] == metric and e["user"] == user and e["labels"] == labels:
             return e["entity_id"]
@@ -43,12 +45,13 @@ async def test_entities_by_metric_and_user(
     assert [u["name"] for u in entry["users"]] == ["Anna", "Ben"]
     assert entry["dashboard_users"] == []
 
-    # Per-user entities carry the e-mail, not the name-derived entity ID, as key.
-    writing = _find(entry, "sw_user_writing_seconds_today", "anna@example.com")
+    # Per-user entities carry a key per person, never the e-mail: every HA user may ask.
+    assert "@example.com" not in json.dumps(entry)
+    writing = _find(entry, "sw_user_writing_seconds_today", "Anna")
     assert float(hass.states.get(writing).state) == 30
-    assert _find(entry, "sw_user_daily_goal_percent", "anna@example.com")
-    assert _find(entry, "daily_goal_reached", "anna@example.com").startswith("binary_sensor.")
-    assert _find(entry, "sw_user_daily_goal_percent", "ben@example.com") is None
+    assert _find(entry, "sw_user_daily_goal_percent", "Anna")
+    assert _find(entry, "daily_goal_reached", "Anna").startswith("binary_sensor.")
+    assert _find(entry, "sw_user_daily_goal_percent", "Ben") is None
 
     assert _find(entry, "sw_jobs_ended_24h", status="error")
     assert _find(entry, "sw_tokens_in_total", model="claude-sonnet-4-6", provider="claude")
@@ -64,10 +67,14 @@ async def test_dashboard_users_from_options(
         domain=DOMAIN,
         unique_id=INSTANCE,
         data=dict(config_entry.data),
-        options={"dashboard_users": ["ben@example.com"]},
+        options={"dashboard_users": ["ben@example.com", "gone@example.com"]},
     )
     entry = await _entities(hass, hass_ws_client, config_entry)
-    assert entry["dashboard_users"] == ["ben@example.com"]
+    ben = next(u["user"] for u in entry["users"] if u["name"] == "Ben")
+    # Someone chosen who is gone still counts: the choice does not turn into "everyone".
+    assert len(entry["dashboard_users"]) == 2
+    assert entry["dashboard_users"][0] == ben
+    assert "@example.com" not in json.dumps(entry)
 
 
 async def test_renamed_user_device_and_entity(
@@ -89,7 +96,7 @@ async def test_renamed_user_device_and_entity(
     await client.send_json_auto_id({"type": f"{DOMAIN}/entities"})
     (entry,) = (await client.receive_json())["result"]["entries"]
     assert [u["name"] for u in entry["users"]] == ["Ben", "Zora"]
-    assert _find(entry, "sw_user_writing_seconds_today", "anna@example.com") == "sensor.zora_minutes"
+    assert _find(entry, "sw_user_writing_seconds_today", "Zora") == "sensor.zora_minutes"
 
 
 class _Resources:

@@ -44,6 +44,9 @@ class Sample:
     metric: Metric
     labels: dict[str, str]
     value: float
+    # AI models: hosted by a cloud provider (True) or self-hosted (False). None: not said
+    # (other metrics, older servers).
+    cloud: bool | None = None
 
     @property
     def user(self) -> str | None:
@@ -89,14 +92,17 @@ MIN_WRITING_SECONDS = 600
 type Values = Mapping[str, tuple[dict[str, str], float]]
 
 
-def _per_hour(chars: float | None, seconds: float | None) -> float | None:
-    if chars is None or seconds is None or seconds < MIN_WRITING_SECONDS:
+def _per_hour(chars: float, seconds: float) -> float | None:
+    if seconds < MIN_WRITING_SECONDS:
         return None
     return round(chars / seconds * 3600)
 
 
-def derive(values: Values) -> list[tuple[Metric, dict[str, str], float]]:
+def derive(values: Values) -> list[tuple[Metric, dict[str, str], float | None]]:
     """Values the server does not report, from sample key → (labels, value).
+
+    None where the server reports what a value is made of, but there is none right now
+    (nobody has written yet today): its entity is unavailable, not orphaned.
 
     Works on one poll as on one day of history, so live values and the imported
     past follow the same rules:
@@ -111,24 +117,25 @@ def derive(values: Values) -> list[tuple[Metric, dict[str, str], float]]:
         hit = values.get(key)
         return hit[1] if hit else None
 
-    out: list[tuple[Metric, dict[str, str], float]] = []
+    out: list[tuple[Metric, dict[str, str], float | None]] = []
     chars = get("sw_chars")
     books = get("sw_books_written")
     if books is None:
         books = get("sw_books")
-    if chars is not None and books:
-        out.append((CHARS_PER_BOOK, {}, round(chars / books)))
-    own = [v for k, (_, v) in values.items() if k.startswith("sw_user_chars|") and v > 0]
-    if own:
-        out.append((CHARS_PER_AUTHOR, {}, round(sum(own) / len(own))))
-    pace = _per_hour(get("sw_chars_today"), get("sw_writing_seconds_today"))
-    if pace is not None:
-        out.append((CHARS_PER_HOUR, {}, pace))
+    if chars is not None and books is not None:
+        out.append((CHARS_PER_BOOK, {}, round(chars / books) if books else None))
+    people = [v for k, (_, v) in values.items() if k.startswith("sw_user_chars|")]
+    if people:
+        own = [v for v in people if v > 0]
+        out.append((CHARS_PER_AUTHOR, {}, round(sum(own) / len(own)) if own else None))
+    today, seconds = get("sw_chars_today"), get("sw_writing_seconds_today")
+    if today is not None and seconds is not None:
+        out.append((CHARS_PER_HOUR, {}, _per_hour(today, seconds)))
     for key, (labels, seconds) in values.items():
         if key.startswith("sw_user_writing_seconds_today|"):
-            pace = _per_hour(get(sample_key("sw_user_chars_today", labels)), seconds)
-            if pace is not None:
-                out.append((USER_CHARS_PER_HOUR, labels, pace))
+            today = get(sample_key("sw_user_chars_today", labels))
+            if today is not None:
+                out.append((USER_CHARS_PER_HOUR, labels, _per_hour(today, seconds)))
     return out
 
 
@@ -150,6 +157,8 @@ class MetricsData:
     includes_users: bool
     samples: dict[str, Sample] = field(default_factory=dict)
     users: dict[str, str] = field(default_factory=dict)
+    # Derived samples without a value right now (see derive): key → metric, labels.
+    dormant: dict[str, tuple[Metric, dict[str, str]]] = field(default_factory=dict)
 
     @classmethod
     def from_json(cls, raw: dict[str, Any]) -> MetricsData:
@@ -187,12 +196,18 @@ class MetricsData:
                     continue
                 labels = {str(k): str(v) for k, v in (s.get("labels") or {}).items()}
                 key = sample_key(metric.name, labels)
-                data.samples[key] = Sample(key, metric, labels, value)
+                cloud = s.get("cloud")
+                data.samples[key] = Sample(
+                    key, metric, labels, value, cloud if isinstance(cloud, bool) else None
+                )
                 if metric.per_user and labels.get("user"):
                     data.users[labels["user"]] = labels.get("user_name") or labels["user"]
         for metric, labels, value in derive({k: (v.labels, v.value) for k, v in data.samples.items()}):
             key = sample_key(metric.name, labels)
-            data.samples[key] = Sample(key, metric, labels, float(value))
+            if value is None:
+                data.dormant[key] = (metric, labels)
+            else:
+                data.samples[key] = Sample(key, metric, labels, float(value))
         return data
 
     def label_value(self, name: str, label: str) -> str | None:

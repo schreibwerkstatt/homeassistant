@@ -7,9 +7,9 @@
 // Built-in cards only. Entity IDs come from the integration (websocket
 // `schreibwerkstatt/entities`), never from names: they depend on the users'
 // display names and the HA language. One section per user (or per user chosen in
-// the integration options, the rest in one compact list), a daily-goal gauge only
+// the integration options, the rest in one compact list), a daily-goal bar only
 // where a goal is set, one series per AI model — all models ever used, the ones of
-// the Schreibwerkstatt server itself marked as local.
+// own servers marked as local.
 // "Take control" in the dashboard menu turns the result into editable YAML.
 
 const TEXT = {
@@ -24,7 +24,7 @@ const TEXT = {
     times: "Schreib-, Lektorats- und Diktatzeit pro Tag", netWords: "Netto-Wörter pro Tag",
     wordsStock: "Wörter im Bestand", perPerson: "Pro Person", writingPerPerson: "Schreibzeit pro Person",
     goalPerPerson: "Tagesziel pro Person (%)", aiPerPerson: "KI-Kosten pro Person",
-    goalReached7: "Tagesziel erreicht – 7 Tage", ai: "KI", costPerMonth: "KI-Kosten pro Monat",
+    costPerModel: "KI-Kosten pro Modell und Tag", ai: "KI", costPerMonth: "KI-Kosten pro Monat",
     ledger: "Ledger", inputPerDay: "Input-Tokens pro Tag", outputPerDay: "Output-Tokens pro Tag (inkl. Denken)",
     cacheRead: "Cache", cacheReadTokens: "Cache-Read-Tokens", cacheWriteTokens: "Cache-Write-Tokens",
     otherPeople: "Weitere Personen – länger nicht gesehen", restPeople: "Restliche Personen",
@@ -34,7 +34,8 @@ const TEXT = {
     charsStock: "Zeichen im Bestand", charsStock90: "Zeichen – 90 Tage", averages: "Ø Zeichen pro Buch und Person",
     charsPerPerson: "Zeichen pro Person", charsTodayPerPerson: "Netto-Zeichen pro Tag und Person",
     pace: "Zeichen pro Schreibstunde", paceShort: "Tempo", pacePerPerson: "Zeichen pro Schreibstunde und Person",
-    booksWritten: "Bücher mit Text", people: "Personen", todayPerPerson: "Heute pro Person", charsPerMonth: "Zeichen pro Person – Monatsstand",
+    booksWritten: "Bücher mit Text", people: "Personen", todayPerPerson: "Heute pro Person", charsPerMonth: "Netto-Zeichen pro Monat und Person",
+    weekMonth: "Woche & Monat", thisWeek: "Diese Woche", lastWeek: "Letzte Woche", lastMonth: "Letzter Monat",
     users: "Benutzer", active24: "Aktiv 24 h", active7: "Aktiv 7 Tage",
     status: { active: "Aktiv", invited: "Eingeladen", suspended: "Gesperrt", deleted: "Gelöscht" },
     registrations: "Offene Registrierungen", registrationsShort: "Registrierungen",
@@ -43,7 +44,7 @@ const TEXT = {
     jobs24: "Jobs – 24 h", failedJobs: "Fehlgeschlagene Jobs", jobsRunning: "Jobs laufen",
     server: "Server", database: "Datenbank", dbSize: "Datenbankgrösse", jsErrors: "JS-Fehler 24 h",
     aiTotals: "KI-Modelle", inputTokens: "Input-Tokens", outputTokens: "Output-Tokens",
-    local: "Lokal", localModels: "Lokale Modelle",
+    local: "Lokal", localModels: "Lokale Modelle", idleModels: "Seit 30 Tagen nicht genutzt",
     process: "Prozess", uptime: "Laufzeit", schema: "Schema", memory24: "Speicher – 24 h",
     memory: "Arbeitsspeicher", heap: "Heap", merge: "Block-Merge", silent: "Still",
     conflicts: "Konflikte", overwritten: "Überschrieben", resolved: "Konflikte gelöst",
@@ -71,7 +72,7 @@ const TEXT = {
     times: "Writing, editing and dictation time per day", netWords: "Net words per day",
     wordsStock: "Words in stock", perPerson: "Per person", writingPerPerson: "Writing time per person",
     goalPerPerson: "Daily goal per person (%)", aiPerPerson: "AI cost per person",
-    goalReached7: "Daily goal reached – 7 days", ai: "AI", costPerMonth: "AI cost per month",
+    costPerModel: "AI cost per model and day", ai: "AI", costPerMonth: "AI cost per month",
     ledger: "Ledger", inputPerDay: "Input tokens per day", outputPerDay: "Output tokens per day (incl. thinking)",
     cacheRead: "Cache", cacheReadTokens: "Cache read tokens", cacheWriteTokens: "Cache write tokens",
     otherPeople: "Other people – not seen recently", restPeople: "Other people",
@@ -81,7 +82,8 @@ const TEXT = {
     charsStock: "Characters in stock", charsStock90: "Characters – 90 days", averages: "Avg characters per book and person",
     charsPerPerson: "Characters per person", charsTodayPerPerson: "Net characters per day and person",
     pace: "Characters per writing hour", paceShort: "Pace", pacePerPerson: "Characters per writing hour and person",
-    booksWritten: "Books with text", people: "People", todayPerPerson: "Today per person", charsPerMonth: "Characters per person – month end",
+    booksWritten: "Books with text", people: "People", todayPerPerson: "Today per person", charsPerMonth: "Net characters per month and person",
+    weekMonth: "Week & month", thisWeek: "This week", lastWeek: "Last week", lastMonth: "Last month",
     users: "Users", active24: "Active 24 h", active7: "Active 7 days",
     status: { active: "Active", invited: "Invited", suspended: "Suspended", deleted: "Deleted" },
     registrations: "Pending registrations", registrationsShort: "Registrations",
@@ -90,7 +92,7 @@ const TEXT = {
     jobs24: "Jobs – 24 h", failedJobs: "Failed jobs", jobsRunning: "Jobs running",
     server: "Server", database: "Database", dbSize: "Database size", jsErrors: "JS errors 24 h",
     aiTotals: "AI models", inputTokens: "Input tokens", outputTokens: "Output tokens",
-    local: "Local", localModels: "Local models",
+    local: "Local", localModels: "Local models", idleModels: "Not used in the last 30 days",
     process: "Process", uptime: "Uptime", schema: "Schema", memory24: "Memory – 24 h",
     memory: "Memory", heap: "Heap", merge: "Block merge", silent: "Silent",
     conflicts: "Conflicts", overwritten: "Overwritten", resolved: "Conflicts resolved",
@@ -136,6 +138,12 @@ class Entities {
     return this.list(metric, user)[0]?.entity_id;
   }
 
+  // Whether an AI model runs at a cloud provider; undefined when the server does not say.
+  cloud(labels) {
+    const key = modelKey(labels);
+    return this.all.find((e) => typeof e.cloud === "boolean" && modelKey(e.labels) === key)?.cloud;
+  }
+
   // A user shown only in the compact list: their other values must not end up under
   // "More values" either.
   retire(user) {
@@ -148,6 +156,15 @@ class Entities {
 }
 
 const tile = (entity, name, color, extra = {}) => entity && { type: "tile", entity, name, color, ...extra };
+
+const WIDE = { grid_options: { columns: 12 } };
+
+// Only while the value is above zero.
+const aboveZero = (entity) => ({ visibility: [{ condition: "numeric_state", entity, above: 0 }] });
+
+// Daily goal in percent as a bar; `inline` puts it next to the value, on one row.
+const goalTile = (entity, name, extra = {}) =>
+  tile(entity, name, "green", { icon: "mdi:target", features: [{ type: "bar-gauge" }], ...WIDE, ...extra });
 
 const rows = (pairs) => pairs.filter(([entity]) => entity).map(([entity, name]) => ({ entity, name }));
 
@@ -177,6 +194,25 @@ function history(title, hours, pairs) {
   return entities.length > 0 && { type: "history-graph", title, hours_to_show: hours, entities };
 }
 
+// Net change over a calendar week or month; offset -1 is the one before.
+const periodTotal = (entity, name, period, offset) => ({
+  type: "statistic",
+  entity,
+  name,
+  icon: period === "week" ? "mdi:calendar-week" : "mdi:calendar-month",
+  period: { calendar: { period, offset } },
+  stat_type: "change",
+  grid_options: { columns: 6 },
+});
+
+// Charts for a section two columns wide: two per row, the first on a row of its own
+// when their number is odd. "full", because 12 columns are only half of such a section.
+function paired(charts) {
+  const [first, ...others] = compact(charts);
+  if (!first || others.length % 2 === 1) return compact([first, ...others]);
+  return [{ ...first, grid_options: { columns: "full" } }, ...others];
+}
+
 // A section only when it has something besides its heading.
 function section(heading, icon, cards, { badges, tap, ...extra } = {}) {
   const body = compact(cards);
@@ -204,30 +240,33 @@ function alertBadge(entity, name, color, extra = {}) {
       name,
       show_name: true,
       color,
-      visibility: [{ condition: "numeric_state", entity, above: 0 }],
+      ...aboveZero(entity),
       ...extra,
     }
   );
 }
 
-// The server bills only Claude, so every other provider is a model running on the
-// Schreibwerkstatt server itself: no API, no cost. A missing provider falls back to
-// the model name — a Claude ID speaks for itself.
-function isLocal(labels) {
+// The server knows prices for Claude only; every other model counts as 0 $, also one of a
+// cloud provider behind an OpenAI-compatible API. A missing provider falls back to the
+// model name — a Claude ID speaks for itself.
+function isPriced(labels) {
   const provider = labels.provider;
-  if (provider && provider !== "unknown") return provider !== "claude";
-  return !/^claude-/.test(labels.model || "");
+  if (provider && provider !== "unknown") return provider === "claude";
+  return /^claude-/.test(labels.model || "");
 }
 
+// Self-hosted, as the server says; servers that do not say: every model but Claude.
+const isLocal = (ent, labels) => !(ent.cloud(labels) ?? isPriced(labels));
+
 // Label of an AI sample: Claude IDs shortened (claude-opus-5-5 → Opus 5.5,
-// claude-opus-4-8[1m] → Opus 4.8 (1M)), models of the server marked as local
+// claude-opus-4-8[1m] → Opus 4.8 (1M)), self-hosted models marked as local
 // ("Lokal · mistral-small3.2"), anything the server could not resolve collected
 // under "Lokale Modelle" — the raw "unknown" never reaches the dashboard.
-function modelName(t, labels) {
+function modelName(t, ent, labels) {
   const model = [labels.model, labels.provider].find((v) => v && v !== "unknown");
   if (!model) return t.localModels;
   const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/.exec(model);
-  if (!m) return isLocal(labels) ? `${t.local} · ${model}` : model;
+  if (!m) return isLocal(ent, labels) ? `${t.local} · ${model}` : model;
   const family = m[1][0].toUpperCase() + m[1].slice(1);
   return `${family} ${m[2]}${m[3] ? `.${m[3]}` : ""}${m[4] ? " (1M)" : ""}`;
 }
@@ -293,30 +332,18 @@ function userSection(t, ent, hass, user) {
   // Characters where the server reports them; words only from servers before that.
   const charsToday = ent.id("sw_user_chars_today", {}, u);
   const wordsToday = ent.id("sw_user_words_today", {}, u);
+  const editing = ent.id("sw_user_lektorat_seconds_today", {}, u);
+  const dictation = ent.id("sw_user_stt_seconds_today", {}, u);
   return section(
     user.name,
     "mdi:account-edit",
     [
-      goal
-        ? {
-            type: "gauge",
-            entity: goal,
-            name: t.goal,
-            min: 0,
-            max: 100,
-            needle: true,
-            segments: [
-              { from: 0, color: "#e0e0e0" },
-              { from: 50, color: "#ffb74d" },
-              { from: 100, color: "#66bb6a" },
-            ],
-          }
-        : null,
-      tile(charsToday || wordsToday, charsToday ? t.charsToday : t.wordsToday, "indigo"),
+      goalTile(goal, t.goal),
+      tile(charsToday || wordsToday, charsToday ? t.charsToday : t.wordsToday, "indigo", WIDE),
       tile(ent.id("sw_user_writing_seconds_today", {}, u), t.writing, "indigo"),
       tile(ent.id("sw_user_chars_per_hour", {}, u), t.paceShort, "indigo"),
-      tile(ent.id("sw_user_lektorat_seconds_today", {}, u), t.editing, "purple"),
-      tile(ent.id("sw_user_stt_seconds_today", {}, u), t.dictation, "teal"),
+      tile(editing, t.editing, "purple", aboveZero(editing)),
+      tile(dictation, t.dictation, "teal", aboveZero(dictation)),
       usesAi && tile(aiToday, t.aiToday, "amber"),
       usesAi && tile(aiMonth, t.aiMonth, "amber"),
       glance(
@@ -346,13 +373,16 @@ function userSection(t, ent, hass, user) {
 }
 
 // People not shown in full (not seen for ACTIVE_DAYS, or not chosen in the options):
-// one row each with when they were last seen.
+// one row each with when they were last seen, or their characters if that is unknown
+// (never signed in, sensor disabled).
 function compactSection(heading, ent, users) {
   const entities = compact(
     users.map((user) => {
-      const seen = ent.id("sw_user_last_seen_timestamp_seconds", {}, user.user);
+      const entity = ["sw_user_last_seen_timestamp_seconds", "sw_user_chars", "sw_user_words"]
+        .map((metric) => ent.peek(metric, user.user))
+        .find(Boolean);
       ent.retire(user.user);
-      return seen && { entity: seen, name: user.name, icon: "mdi:account-clock" };
+      return entity && { entity, name: user.name, icon: "mdi:account-clock" };
     }),
   );
   return section(heading, "mdi:account-multiple-outline", [
@@ -360,19 +390,20 @@ function compactSection(heading, ent, users) {
   ]);
 }
 
-// One row per active person: characters today (words on older servers); the heading
-// opens the people view.
+// Per active person: characters today (words on older servers), below it the daily goal
+// where one is set; the heading opens the people view.
 function todayPeople(t, ent, users) {
-  const entities = compact(
-    users.map((user) => {
-      const entity = ent.peek("sw_user_chars_today", user.user) || ent.peek("sw_user_words_today", user.user);
-      return entity && { entity, name: user.name };
-    }),
-  );
   return section(
     t.todayPerPerson,
     "mdi:account-group",
-    [entities.length > 0 && { type: "entities", entities, state_color: false }],
+    users.flatMap((user) => {
+      const entity = ent.peek("sw_user_chars_today", user.user) || ent.peek("sw_user_words_today", user.user);
+      const goal = ent.peek("sw_user_daily_goal_percent", user.user);
+      return [
+        tile(entity, user.name, "indigo", { icon: "mdi:account-edit", ...WIDE }),
+        goalTile(goal, `${user.name} · ${t.goal}`, { features_position: "inline" }),
+      ];
+    }),
     { tap: { action: "navigate", navigation_path: "personen" } },
   );
 }
@@ -404,6 +435,12 @@ function todayView(t, ent, entry, hass, people) {
   const costToday = ent.id("sw_cost_usd_today");
   const billed = ent.id("sw_billed_usd_month");
   const active24 = ent.id("sw_active_users_24h");
+  const jsErrors = ent.id("sw_js_errors_24h");
+  const dictation = ent.id("sw_stt_seconds_today");
+  const dictated = ent.id("sw_stt_chars_today");
+  // Servers before 4.21 report the day's net as a measurement: no sum to add up.
+  const summable = charsToday && netStat(hass, charsToday) === "change";
+  const toOps = { tap_action: { action: "navigate", navigation_path: "betrieb" } };
 
   return view(
     t.today,
@@ -415,13 +452,13 @@ function todayView(t, ent, entry, hass, people) {
         "mdi:calendar-today",
         [
           // Characters lead; on servers without them the writing time takes their place.
-          tile(charsToday || writing, charsToday ? t.chars : t.writing, "indigo", { grid_options: { columns: 12 } }),
+          tile(charsToday || writing, charsToday ? t.chars : t.writing, "indigo", WIDE),
           tile(ent.id("sw_words_today"), t.words, "indigo"),
           charsToday && tile(writing, t.writing, "indigo"),
           tile(ent.id("sw_chars_per_hour"), t.paceShort, "indigo"),
           tile(ent.id("sw_lektorat_seconds_today"), t.editing, "purple"),
-          tile(ent.id("sw_stt_seconds_today"), t.dictation, "teal"),
-          tile(ent.id("sw_stt_chars_today"), t.dictatedChars, "teal"),
+          tile(dictation, t.dictation, "teal", aboveZero(dictation)),
+          tile(dictated, t.dictatedChars, "teal", aboveZero(dictated)),
           charsToday
             ? stats(t.chars7, [[charsToday, t.chars]], netStat(hass, charsToday), { days_to_show: 7 })
             : stats(t.writing7, [[writing, t.writing]], "change", { days_to_show: 7 }),
@@ -430,8 +467,20 @@ function todayView(t, ent, entry, hass, people) {
           badges: [active24 && { type: "entity", entity: active24, icon: "mdi:account-clock", color: "green" }],
         },
       ),
+      section(
+        t.weekMonth,
+        "mdi:calendar-range",
+        summable
+          ? [
+              periodTotal(charsToday, t.thisWeek, "week", 0),
+              periodTotal(charsToday, t.lastWeek, "week", -1),
+              periodTotal(charsToday, t.thisMonth, "month", 0),
+              periodTotal(charsToday, t.lastMonth, "month", -1),
+            ]
+          : [],
+      ),
       section(t.chars, "mdi:format-letter-case", [
-        tile(chars, t.charsTotal, "indigo", { grid_options: { columns: 12 } }),
+        tile(chars, t.charsTotal, "indigo", WIDE),
         tile(ent.id("sw_chars_per_book"), t.perBook, "indigo", { icon: "mdi:book-open-page-variant" }),
         tile(ent.id("sw_chars_per_author"), t.perAuthor, "indigo", { icon: "mdi:account-edit" }),
         stats(t.charsStock90, [[chars, t.chars]], "max", { chart_type: "line", days_to_show: 90 }),
@@ -450,8 +499,9 @@ function todayView(t, ent, entry, hass, people) {
         alertBadge(pending, t.registrationsShort, "orange", {
           tap_action: { action: "navigate", navigation_path: "/config/integrations/integration/schreibwerkstatt" },
         }),
-        alertBadge(failed, t.failedJobs, "red"),
-        alertBadge(running, t.jobsRunning, "blue"),
+        alertBadge(failed, t.failedJobs, "red", toOps),
+        alertBadge(jsErrors, t.jsErrors, "red", toOps),
+        alertBadge(running, t.jobsRunning, "blue", toOps),
       ]),
     },
   );
@@ -467,12 +517,14 @@ function historyView(t, ent, hass, people, usage) {
   );
   // One series per model in use.
   const series = (metric, prefix = "") =>
-    models.map((labels) => [id(metric, labels), `${prefix}${modelName(t, labels)}`]);
+    models.map((labels) => [id(metric, labels), `${prefix}${modelName(t, ent, labels)}`]);
 
   const weekly = { chart_type: "line", period: "week", days_to_show: 365 };
   const charsToday = id("sw_chars_today");
   const wordsToday = id("sw_words_today");
+  const chars = id("sw_chars");
   const perToday = per("sw_user_chars_today").filter(([entity]) => entity);
+  const perTodayStat = netStat(hass, perToday[0]?.[0]);
 
   return view(
     t.history,
@@ -482,11 +534,9 @@ function historyView(t, ent, hass, people, usage) {
       section(
         t.chars,
         "mdi:format-letter-case",
-        [
-          stats(t.charsPerDay, [[charsToday, t.chars]], netStat(hass, charsToday), {
-            grid_options: { columns: 12 },
-          }),
-          stats(t.charsStock, [[id("sw_chars"), t.chars]], "max", weekly),
+        paired([
+          stats(t.charsPerDay, [[charsToday, t.chars]], netStat(hass, charsToday)),
+          stats(t.charsStock, [[chars, t.chars]], "max", weekly),
           stats(
             t.averages,
             [
@@ -496,19 +546,13 @@ function historyView(t, ent, hass, people, usage) {
             "mean",
             weekly,
           ),
-          stats(t.pace, [[id("sw_chars_per_hour"), t.chars]], "mean"),
-          stats(t.charsPerPerson, per("sw_user_chars"), "max", weekly),
-          // Side by side: one group of bars per month, one bar per person.
-          stats(t.charsPerMonth, per("sw_user_chars"), "max", { period: "month", days_to_show: 365 }),
-          stats(t.charsTodayPerPerson, perToday, netStat(hass, perToday[0]?.[0])),
-          stats(t.pacePerPerson, per("sw_user_chars_per_hour"), "mean"),
-        ],
+        ]),
         { column_span: 2 },
       ),
       section(
         t.writingHeading,
         "mdi:fountain-pen-tip",
-        [
+        paired([
           stats(
             t.times,
             [
@@ -517,28 +561,34 @@ function historyView(t, ent, hass, people, usage) {
               [id("sw_stt_seconds_today"), t.dictation],
             ],
             "change",
-            { grid_options: { columns: 12 } },
           ),
+          stats(t.pace, [[id("sw_chars_per_hour"), t.chars]], "mean"),
           stats(t.netWords, [[wordsToday, t.words]], netStat(hass, wordsToday)),
-          stats(t.wordsStock, [[id("sw_words"), t.words]], "max", weekly),
-        ],
+          // Runs parallel to the characters in stock; only where those are missing.
+          !chars && stats(t.wordsStock, [[id("sw_words"), t.words]], "max", weekly),
+        ]),
         { column_span: 2 },
       ),
       section(
         t.perPerson,
         "mdi:account-group",
-        [
+        paired([
+          stats(t.charsTodayPerPerson, perToday, perTodayStat),
+          // Side by side: one group of bars per month, one bar per person.
+          perTodayStat === "change" &&
+            stats(t.charsPerMonth, perToday, "change", { period: "month", days_to_show: 365 }),
+          stats(t.charsPerPerson, per("sw_user_chars"), "max", weekly),
           stats(t.writingPerPerson, per("sw_user_writing_seconds_today"), "change"),
+          stats(t.pacePerPerson, per("sw_user_chars_per_hour"), "mean"),
           stats(t.goalPerPerson, per("sw_user_daily_goal_percent"), "max"),
           stats(t.aiPerPerson, per("sw_user_cost_usd_today", aiUsers), "change"),
-          history(t.goalReached7, 168, per("daily_goal_reached")),
-        ],
+        ]),
         { column_span: 2 },
       ),
       section(
         t.ai,
         "mdi:robot-outline",
-        [
+        paired([
           stats(
             t.costPerMonth,
             [
@@ -548,6 +598,11 @@ function historyView(t, ent, hass, people, usage) {
             "change",
             { period: "month", days_to_show: 365 },
           ),
+          stats(
+            t.costPerModel,
+            models.filter(isPriced).map((l) => [id("sw_cost_usd_total", l), modelName(t, ent, l)]),
+            "change",
+          ),
           // Input and output apart: on models that think, output (thinking included) is
           // the expensive part and would vanish next to the input on a shared axis.
           stats(
@@ -556,7 +611,7 @@ function historyView(t, ent, hass, people, usage) {
             "change",
           ),
           stats(t.outputPerDay, series("sw_tokens_out_total"), "change"),
-        ],
+        ]),
         { column_span: 2 },
       ),
     ],
@@ -573,6 +628,28 @@ function opsView(t, ent, usage) {
     [...new Map([...models, ...tokenModels].map((l) => [modelKey(l), l])).values()],
     usage,
   );
+  // Cache rows only once their (by default disabled) entities are enabled.
+  // Models without a known price: their 0.00 row stays out of the card, but the
+  // sensor counts as placed: it belongs nowhere else either.
+  const modelRows = (labels) => {
+    const cost = id("sw_cost_usd_total", labels);
+    return rows([
+      [isPriced(labels) ? cost : null, t.aiTotal],
+      [id("sw_tokens_in_total", labels), t.inputTokens],
+      [id("sw_tokens_out_total", labels), t.outputTokens],
+      [id("sw_cache_read_tokens_total", labels), t.cacheReadTokens],
+      [id("sw_cache_creation_tokens_total", labels), t.cacheWriteTokens],
+    ]);
+  };
+  // Not used for 30 days: one row each, with the first value of its card (the cost, or
+  // the input tokens of a model without a price). Unknown usage gets the full card.
+  const idle = (labels) => usage.get(modelKey(labels)) === 0;
+  const idleRows = compact(
+    allModels.filter(idle).map((labels) => {
+      const [first] = modelRows(labels);
+      return first && { ...first, name: modelName(t, ent, labels) };
+    }),
+  );
 
   return view(
     t.ops,
@@ -586,9 +663,6 @@ function opsView(t, ent, usage) {
         tile(id("sw_pages"), t.pages, "brown"),
         tile(id("sw_normseiten"), t.normPages, "brown"),
         tile(id("sw_words"), t.words, "indigo"),
-        tile(id("sw_chars"), t.chars, "indigo"),
-        tile(id("sw_chars_per_book"), t.perBook, "indigo"),
-        tile(id("sw_chars_per_author"), t.perAuthor, "indigo"),
       ]),
       section(t.users, "mdi:account-multiple", [
         tile(id("sw_active_users_24h"), t.active24, "green"),
@@ -621,24 +695,13 @@ function opsView(t, ent, usage) {
           days_to_show: 90,
         }),
       ]),
-      section(
-        t.aiTotals,
-        "mdi:cash",
-        allModels.map((labels) => {
-          // Cache rows only once their (by default disabled) entities are enabled.
-          // Local models cost nothing by definition — their 0.00 row stays out of the
-          // card, but the sensor counts as placed: it belongs nowhere else either.
-          const cost = id("sw_cost_usd_total", labels);
-          const entities = rows([
-            [isLocal(labels) ? null : cost, t.aiTotal],
-            [id("sw_tokens_in_total", labels), t.inputTokens],
-            [id("sw_tokens_out_total", labels), t.outputTokens],
-            [id("sw_cache_read_tokens_total", labels), t.cacheReadTokens],
-            [id("sw_cache_creation_tokens_total", labels), t.cacheWriteTokens],
-          ]);
-          return entities.length > 0 && { type: "entities", title: modelName(t, labels), state_color: false, entities };
+      section(t.aiTotals, "mdi:cash", [
+        ...allModels.filter((l) => !idle(l)).map((labels) => {
+          const entities = modelRows(labels);
+          return entities.length > 0 && { type: "entities", title: modelName(t, ent, labels), state_color: false, entities };
         }),
-      ),
+        idleRows.length > 0 && { type: "entities", title: t.idleModels, state_color: false, entities: idleRows },
+      ]),
     ],
     { max_columns: 4 },
   );

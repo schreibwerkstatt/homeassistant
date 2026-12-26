@@ -42,8 +42,11 @@ def _key(entity: er.RegistryEntry) -> str:
 
 
 def _expected(coordinator: SchreibwerkstattCoordinator) -> set[str]:
-    """Registry keys of every entity the current document feeds."""
-    out = set()
+    """Registry keys of every entity the current document feeds, or will again.
+
+    A derived value can pause for weeks (no pace while nobody writes): not gone.
+    """
+    out = {f"sensor|{sensor_unique_id(coordinator, key)}" for key in coordinator.data.dormant}
     for key, sample in coordinator.data.samples.items():
         if sample.metric.entity:
             out.add(f"sensor|{sensor_unique_id(coordinator, key)}")

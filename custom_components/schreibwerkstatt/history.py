@@ -9,6 +9,7 @@ Only days before the first statistic the recorder wrote itself are written, so
 what it collected is never overwritten, and a second run (every start) writes
 nothing that is already there. One row per day at 23:00 local, when the server
 takes its snapshot: a line or bar per day, which is what the charts ask for.
+Days imported before that the server has thinned out since keep their value.
 
 A sensor is done once the recorder has taken over and the server's series has
 reached the recorder's first day; nothing new can come of it after that. While
@@ -94,16 +95,18 @@ async def async_import_history(hass: HomeAssistant, coordinator: Schreibwerkstat
             continue
         converter, convert = conversion
 
-        slots = _slots(points, tz)
-        recorded = await recorder.async_add_executor_job(_recorded, hass, entity_id, with_sum, slots, tz)
+        recorded = await recorder.async_add_executor_job(_recorded, hass, entity_id, with_sum, tz)
+        values = {day: convert(value) for day, value in points.items()}
+        if with_sum:
+            # The running sum is written anew, so it has to include the days only HA still has.
+            values = _imported_days(recorded, tz) | values
         rows = _rows(
-            points,
+            values,
             tz,
             cutoff=min(recorded.start, limit) if recorded.start else limit,
-            convert=convert,
             with_sum=with_sum,
             daily_reset=metric.reset == "day",
-            end_sum=_end_sum(recorded, points, tz, convert) if with_sum else None,
+            end_sum=_end_sum(recorded, values, tz) if with_sum else None,
         )
         rows = [row for row in rows if not _unchanged(row, recorded.imported, with_sum)]
         if rows:
@@ -159,6 +162,8 @@ def _add_derived(series: Series) -> None:
     for day in days:
         values = {key: (labels, points[day]) for key, (labels, points) in series.items() if day in points}
         for metric, labels, value in derive(values):
+            if value is None:
+                continue
             key = sample_key(metric.name, labels)
             series.setdefault(key, (labels, {}))[1][day] = value
 
@@ -195,14 +200,26 @@ class _Recorded:
     imported: dict[datetime, float] = field(default_factory=dict)
 
 
-def _slots(points: dict[date, float], tz: Any) -> set[datetime]:
-    """Where imported rows go: 23:00 of every day, and the anchor."""
-    return {_at(day, 23, tz) for day in points} | {_ANCHOR}
+def _is_slot(start: datetime, tz: Any) -> bool:
+    """Where imported rows go: 23:00 of any day, and the anchor.
+
+    Any day, not only those the server still reports: it thins out old ones, and their
+    rows would pass for the recorder's first.
+    """
+    return start in (_ANCHOR, _at(start.astimezone(tz).date(), 23, tz))
 
 
-def _recorded(
-    hass: HomeAssistant, statistic_id: str, with_sum: bool, slots: set[datetime], tz: Any
-) -> _Recorded:
+def _imported_days(recorded: _Recorded, tz: Any) -> dict[date, float]:
+    """Daily values behind the imported sums: each day is what its row adds."""
+    out, before = {}, 0.0
+    for start, total in sorted(recorded.imported.items()):
+        if start != _ANCHOR:
+            out[start.astimezone(tz).date()] = total - before
+        before = total
+    return out
+
+
+def _recorded(hass: HomeAssistant, statistic_id: str, with_sum: bool, tz: Any) -> _Recorded:
     """First hourly row off the import slots, i.e. the first one the recorder wrote itself.
 
     Runs in the recorder's executor. Months first, so a sensor with years of history
@@ -221,7 +238,7 @@ def _recorded(
             start, value = datetime.fromtimestamp(row["start"], UTC), row.get(key)
             if value is None:
                 continue
-            if start in slots:
+            if _is_slot(start, tz):
                 out.imported[start] = value
                 continue
             out.start, out.sum = start, value
@@ -234,7 +251,7 @@ def _recorded(
     return out
 
 
-def _end_sum(recorded: _Recorded, points: dict[date, float], tz: Any, convert: Convert) -> float:
+def _end_sum(recorded: _Recorded, values: dict[date, float], tz: Any) -> float:
     """Sum the imported rows end on, so the first recorded day continues without a jump.
 
     The recorder starts a new sensor's sum at 0 (it continues from its short-term
@@ -246,8 +263,8 @@ def _end_sum(recorded: _Recorded, points: dict[date, float], tz: Any, convert: C
     if recorded.start is None or recorded.sum is None:
         return 0.0
     day = recorded.start.astimezone(tz).date()
-    if day in points and recorded.day_end_sum is not None:
-        return recorded.day_end_sum - convert(points[day])
+    if day in values and recorded.day_end_sum is not None:
+        return recorded.day_end_sum - values[day]
     return recorded.sum
 
 
@@ -263,11 +280,10 @@ def _at(day: date, hour: int, tz: Any) -> datetime:
 
 
 def _rows(
-    points: dict[date, float],
+    values: dict[date, float],
     tz: Any,
     *,
     cutoff: datetime | None,
-    convert: Convert,
     with_sum: bool,
     daily_reset: bool,
     end_sum: float | None,
@@ -281,11 +297,10 @@ def _rows(
     be its whole sum.
     """
     rows: list[StatisticData] = []
-    for day in sorted(points):
+    for day, value in sorted(values.items()):
         start = _at(day, 23, tz)
         if cutoff is not None and start >= cutoff:
             continue
-        value = convert(points[day])
         if with_sum:
             rows.append(
                 StatisticData(start=start, state=value, last_reset=_at(day, 0, tz) if daily_reset else None)

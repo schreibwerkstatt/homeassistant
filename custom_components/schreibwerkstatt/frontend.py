@@ -106,42 +106,75 @@ async def _async_ensure_resource(hass: HomeAssistant, url: str) -> bool:
 
 @callback
 def async_dashboard_entities(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """Per loaded entry: users and every enabled entity with the metric it shows."""
-    return [
-        {
-            "entry_id": entry.entry_id,
-            "title": entry.title,
-            "includes_users": entry.runtime_data.data.includes_users,
-            "users": _users(hass, entry.runtime_data),
-            # Shown in full; everyone else in one compact list. Empty: everyone.
-            "dashboard_users": entry.options.get(CONF_DASHBOARD_USERS) or [],
-            "entities": _entities(hass, entry.runtime_data),
-        }
-        for entry in hass.config_entries.async_entries(DOMAIN)
-        if entry.state is ConfigEntryState.LOADED
-    ]
+    """Per loaded entry: users and every enabled entity with the metric it shows.
 
-
-def _entities(hass: HomeAssistant, coordinator: SchreibwerkstattCoordinator) -> list[dict[str, Any]]:
-    """Enabled entities of one entry, keyed by metric, labels and user."""
-    registry = er.async_get(hass)
+    Every HA user who opens the dashboard may ask for this, so a person is a key made
+    up for this one answer, not their e-mail.
+    """
     out = []
-
-    def _add(platform: str, unique_id: str, metric: str, labels: dict[str, str], user: str | None) -> None:
-        entity_id = registry.async_get_entity_id(platform, DOMAIN, unique_id)
-        if entity_id is None or registry.async_get(entity_id).disabled:
-            return
-        out.append({"entity_id": entity_id, "metric": metric, "labels": labels, "user": user})
-
-    for sample in coordinator.data.samples.values():
-        labels = {k: v for k, v in sample.labels.items() if k not in USER_LABELS}
-        _add("sensor", sensor_unique_id(coordinator, sample.key), sample.metric.name, labels, sample.user)
-        if is_goal(sample):
-            _add("binary_sensor", goal_unique_id(coordinator, sample.user), GOAL_REACHED, {}, sample.user)
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.state is not ConfigEntryState.LOADED:
+            continue
+        coordinator = entry.runtime_data
+        # Someone chosen the server no longer reports still counts as chosen.
+        chosen = entry.options.get(CONF_DASHBOARD_USERS) or []
+        emails = dict.fromkeys([*coordinator.data.users, *chosen])
+        keys = {email: f"user_{i}" for i, email in enumerate(emails, 1)}
+        out.append(
+            {
+                "entry_id": entry.entry_id,
+                "title": entry.title,
+                "includes_users": coordinator.data.includes_users,
+                "users": _users(hass, coordinator, keys),
+                # Shown in full; everyone else in one compact list. Empty: everyone.
+                "dashboard_users": [keys[email] for email in chosen],
+                "entities": _entities(hass, coordinator, keys),
+            }
+        )
     return out
 
 
-def _users(hass: HomeAssistant, coordinator: SchreibwerkstattCoordinator) -> list[dict[str, Any]]:
+def _entities(
+    hass: HomeAssistant, coordinator: SchreibwerkstattCoordinator, keys: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Enabled entities of one entry, keyed by metric, labels and user.
+
+    Those without a value right now included (pace, before anyone has written today):
+    the dashboard is built once, on loading, and would lack them for the rest of the day.
+    """
+    registry = er.async_get(hass)
+    out = []
+
+    def _add(
+        platform: str, unique_id: str, metric: str, labels: dict[str, str], cloud: bool | None = None
+    ) -> None:
+        entity_id = registry.async_get_entity_id(platform, DOMAIN, unique_id)
+        if entity_id is None or registry.async_get(entity_id).disabled:
+            return
+        out.append(
+            {
+                "entity_id": entity_id,
+                "metric": metric,
+                "labels": {k: v for k, v in labels.items() if k not in USER_LABELS},
+                "user": keys.get(labels.get("user", "")),
+                "cloud": cloud,
+            }
+        )
+
+    for sample in coordinator.data.samples.values():
+        unique_id = sensor_unique_id(coordinator, sample.key)
+        _add("sensor", unique_id, sample.metric.name, sample.labels, sample.cloud)
+        if is_goal(sample):
+            user = {"user": sample.user}
+            _add("binary_sensor", goal_unique_id(coordinator, sample.user), GOAL_REACHED, user)
+    for key, (metric, labels) in coordinator.data.dormant.items():
+        _add("sensor", sensor_unique_id(coordinator, key), metric.name, labels)
+    return out
+
+
+def _users(
+    hass: HomeAssistant, coordinator: SchreibwerkstattCoordinator, keys: dict[str, str]
+) -> list[dict[str, Any]]:
     """Users in display order, named like their device (a user rename in HA wins)."""
     registry = dr.async_get(hass)
     out = []
@@ -149,7 +182,7 @@ def _users(hass: HomeAssistant, coordinator: SchreibwerkstattCoordinator) -> lis
         device = find_device(registry, coordinator, user_identifier(coordinator, email))
         out.append(
             {
-                "user": email,
+                "user": keys[email],
                 "name": (device and (device.name_by_user or device.name)) or name,
                 "device_id": device and device.id,
             }

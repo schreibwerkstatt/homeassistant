@@ -42,7 +42,7 @@ class SchreibwerkstattSchemaError(SchreibwerkstattError):
 def normalize_url(url: str) -> str:
     """Strip whitespace, trailing slashes and a pasted metrics path."""
     url = url.strip().rstrip("/")
-    for suffix in (METRICS_PATH, "/metrics"):
+    for suffix in (HISTORY_PATH, METRICS_PATH, "/metrics"):
         if url.endswith(suffix):
             url = url[: -len(suffix)]
     return url.rstrip("/")

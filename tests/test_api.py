@@ -22,6 +22,7 @@ from .conftest import TOKEN, URL
 def test_normalize_url() -> None:
     assert normalize_url(" https://x.test/metrics.json/ ") == "https://x.test"
     assert normalize_url("https://x.test/metrics") == "https://x.test"
+    assert normalize_url("https://x.test/metrics/history.json") == "https://x.test"
     assert normalize_url("https://x.test/sub/") == "https://x.test/sub"
 
 

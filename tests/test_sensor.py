@@ -5,14 +5,15 @@ from __future__ import annotations
 import copy
 from datetime import datetime, timedelta
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
-from custom_components.schreibwerkstatt.api import SchreibwerkstattAuthError
+from custom_components.schreibwerkstatt import async_remove_config_entry_device
+from custom_components.schreibwerkstatt.api import SchreibwerkstattAuthError, SchreibwerkstattConnectionError
 from custom_components.schreibwerkstatt.const import DOMAIN
 from custom_components.schreibwerkstatt.diagnostics import async_get_config_entry_diagnostics
 from custom_components.schreibwerkstatt.entity import find_device
-from custom_components.schreibwerkstatt.sensor import Period
+from custom_components.schreibwerkstatt.sensor import Period, SchreibwerkstattSensor
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.const import CONF_API_TOKEN, CONF_SCAN_INTERVAL
 from homeassistant.core import HomeAssistant
@@ -410,3 +411,40 @@ async def test_duration_without_unit_is_seconds(
     await _setup(hass, config_entry)
     state = hass.states.get(_entity_id(hass, "sensor", "sw_writing_seconds_today"))
     assert state.attributes["unit_of_measurement"] == "min"
+
+
+async def test_disabled_entities_are_not_rebuilt_on_every_poll(
+    hass: HomeAssistant, mock_metrics: AsyncMock, config_entry
+) -> None:
+    await _setup(hass, config_entry)
+    sensor = _entity_id(hass, "sensor", "sw_chars")
+    with patch.object(
+        SchreibwerkstattSensor, "__init__", autospec=True, side_effect=SchreibwerkstattSensor.__init__
+    ) as built:
+        await config_entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        # Disabled while running: removed, and left alone as well.
+        er.async_get(hass).async_update_entity(sensor, disabled_by=er.RegistryEntryDisabler.USER)
+        await hass.async_block_till_done()
+        assert hass.states.get(sensor) is None
+        await config_entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+    built.assert_not_called()
+
+    er.async_get(hass).async_update_entity(sensor, disabled_by=None)
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).state == "7200"
+
+
+async def test_not_loaded_entry(hass: HomeAssistant, mock_metrics: AsyncMock, config_entry) -> None:
+    """Server unreachable at start: diagnostics still work, no device can be deleted."""
+    mock_metrics.side_effect = SchreibwerkstattConnectionError("down")
+    config_entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(config_entry.entry_id)
+    diag = await async_get_config_entry_diagnostics(hass, config_entry)
+    assert diag["entry"]["data"][CONF_API_TOKEN] == "**REDACTED**"
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=config_entry.entry_id, identifiers={(DOMAIN, f"{INSTANCE}_user_x@example.com")}
+    )
+    assert not await async_remove_config_entry_device(hass, config_entry, device)
